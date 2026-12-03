@@ -1,10 +1,88 @@
-# LendLoop
+<p align="center">
+  <img src="src/app/icon.svg" width="64" height="64" alt="" />
+</p>
 
-A small app where neighbors lend each other tools. You list what you own,
-someone asks to borrow it for a few days, you approve or decline, and you mark
-it returned when it comes back. Two n8n workflows handle the emails: one for
-every change on a request, one that reminds borrowers about overdue tools every
-morning.
+<h1 align="center">LendLoop</h1>
+
+<p align="center">
+  A tool library for your street. List what you own, lend it to a neighbor,
+  get it back.
+</p>
+
+<p align="center">
+  <a href="#run-it-locally">Run it locally</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#access-control">Access control</a> ·
+  <a href="#automation">Automation</a> ·
+  <a href="#security-decisions-and-threat-model">Threat model</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/landing.png" alt="LendLoop landing page: Borrow what you need. Lend what you don't." width="920" />
+</p>
+
+You list a tool, someone asks to borrow it for a few days, you approve or
+decline, and you mark it returned when it comes back. Two n8n workflows handle
+the emails: one for every change on a request, one that reminds borrowers
+about overdue tools every morning.
+
+## What it does
+
+- **Public page with no personal data.** Visitors see tool names and
+  categories. Descriptions, owners and dates appear after sign-in.
+- **Borrowing by date range.** The calendar blocks days that are already
+  booked, and approving one request declines the pending ones that overlap it.
+- **Live updates.** Every list is a Convex subscription, so an approval shows
+  up on the borrower's screen without a reload.
+- **Roles enforced on the server.** Every Convex function checks who is
+  calling. Admins see all loans, remove listings and mark Trusted Lenders.
+- **Automation you can audit.** Each loan shows which notifications and
+  reminders went out. Failed deliveries and failed workflow runs land in the
+  admin page, with a retry button.
+
+<table>
+  <tr>
+    <td width="58%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tools-dark.png" />
+        <img src="docs/screenshots/tools.png" alt="Tool list with category filter" />
+      </picture>
+    </td>
+    <td width="42%">
+      <img src="docs/screenshots/borrow-dialog.png" alt="Borrow dialog with a date range picked on the calendar" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>All tools, filtered by category. Follows your GitHub theme.</sub></td>
+    <td align="center"><sub>Requesting a tool. Booked days are struck through.</sub></td>
+  </tr>
+  <tr>
+    <td>
+      <img src="docs/screenshots/admin-loans.png" alt="Admin table of every loan with its automation activity" />
+    </td>
+    <td>
+      <img src="docs/screenshots/requests.png" alt="My requests: a pending request and a cancelled one" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Admin: every loan and what the automations did for it.</sub></td>
+    <td align="center"><sub>My requests, with the notification trail.</sub></td>
+  </tr>
+  <tr>
+    <td>
+      <img src="docs/screenshots/admin-automation.png" alt="Admin automation tab listing a failed delivery and a failed workflow run" />
+    </td>
+    <td>
+      <img src="docs/screenshots/public-list.png" alt="Public list of available tools showing only name and category" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Admin: a delivery that failed and a workflow run that failed.</sub></td>
+    <td align="center"><sub>The public list: name and category, nothing else.</sub></td>
+  </tr>
+</table>
+
+## Contents
 
 - [Stack](#stack)
 - [Run it locally](#run-it-locally)
@@ -17,6 +95,7 @@ morning.
 - [Tests](#tests)
 - [Production note](#production-note)
 - [Known limitations](#known-limitations)
+- [Project layout](#project-layout)
 
 ## Stack
 
@@ -552,6 +631,7 @@ anonymize the user row, their listings and their name in past loans.
 ```
 convex/            schema, functions, HTTP actions, cron, tests
   lib/             auth, function builders, validation, dates, crypto
+docs/screenshots/  images used in this README
 n8n/
   docker-compose.yml
   workflows/       exported workflow JSON

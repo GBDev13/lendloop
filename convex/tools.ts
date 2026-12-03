@@ -38,6 +38,15 @@ async function listedTools(
 
 // The only function that needs no sign-in. The `returns` validator makes Convex
 // reject the response if it ever carries more than a name and a category.
+// An overdue loan has no honest return date, so none is shown.
+function expectedBack(
+  loan: Doc<"loans"> | undefined,
+  today: string,
+): string | undefined {
+  if (loan === undefined || loan.endDate < today) return undefined;
+  return loan.endDate;
+}
+
 export const listPublic = publicQuery({
   args: { today: v.string() },
   returns: v.array(v.object({ name: v.string(), category: categoryValidator })),
@@ -103,8 +112,7 @@ export const list = userQuery({
           isMine: ownsTool(ctx.user, tool),
           availability:
             out === undefined ? ("available" as const) : ("on_loan" as const),
-          onLoanUntil:
-            out === undefined ? undefined : occupiedRange(out, today).endDate,
+          onLoanUntil: expectedBack(out, today),
           bookedRanges: approved.map((loan) => occupiedRange(loan, today)),
           hasMyPendingRequest: toolsIRequested.has(tool._id),
         };
@@ -157,8 +165,7 @@ export const listMine = userQuery({
           description: tool.description,
           availability:
             out === undefined ? ("available" as const) : ("on_loan" as const),
-          onLoanUntil:
-            out === undefined ? undefined : occupiedRange(out, today).endDate,
+          onLoanUntil: expectedBack(out, today),
           pendingRequests: pending.length,
         };
       }),

@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateRange, timeAgo } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type AdminLoan = FunctionReturnType<typeof api.admin.listLoans>[number];
 
@@ -160,7 +161,14 @@ export function LoansTable({ loans }: { loans: AdminLoan[] }) {
           {table.getRowModel().rows.map((row) => (
             <TableRow key={row.id}>
               {row.getAllCells().map((cell) => (
-                <TableCell key={cell.id} className="px-4 py-3 align-top">
+                <TableCell
+                  key={cell.id}
+                  className={cn(
+                    "px-4 py-3 align-top",
+                    cell.column.id === "activity" &&
+                      "min-w-64 whitespace-normal",
+                  )}
+                >
                   <table.FlexRender cell={cell} />
                 </TableCell>
               ))}
