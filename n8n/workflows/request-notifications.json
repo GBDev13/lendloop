@@ -1,0 +1,342 @@
+{
+  "id": "lendloopNotify0001",
+  "name": "LendLoop - Request notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop/loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "6c3eb542-3ddb-5cde-8051-9635ac45d782",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "lendloop-loan-events"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "type": "SHA256",
+        "dataPropertyName": "expectedSignature",
+        "encoding": "hex"
+      },
+      "id": "ec92b484-d91d-50cf-8962-a98e8d1279ec",
+      "name": "Compute expected signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopWebhookSig",
+          "name": "LendLoop webhook signing secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst MAX_AGE_MS = 5 * 60 * 1000;\nconst { headers, body, expectedSignature } = $input.first().json;\n\nconst received = Buffer.from(String(headers['x-lendloop-signature'] ?? ''));\nconst expected = Buffer.from(`sha256=${expectedSignature}`);\nconst signatureOk =\n  received.length === expected.length && crypto.timingSafeEqual(received, expected);\n\n// sentAt is part of the signed body, so it can be trusted once the signature matches.\nconst age = Math.abs(Date.now() - Date.parse(body?.sentAt ?? ''));\nconst fresh = Number.isFinite(age) && age <= MAX_AGE_MS;\n\nconst valid = signatureOk && fresh;\nreturn [{\n  json: {\n    valid,\n    reason: valid ? null : signatureOk ? 'stale request' : 'invalid signature',\n    event: valid ? body : null,\n  },\n}];\n"
+      },
+      "id": "38415cd2-a1f0-5629-bb8a-20f77154872b",
+      "name": "Verify signature and age",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6dfeafc1-6241-5713-87ba-27826a6929d6",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f9532af6-c8d7-53ed-9f1e-7615fa9fbd1f",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { received: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "300b1a06-a3b0-571f-a5b1-6641d38c6a25",
+      "name": "Accept (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "612a0425-7181-531f-91e0-65b969701a41",
+      "name": "Reject (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "logic": "removeItemsWithAlreadySeenKeyValues",
+        "dedupeValue": "={{ $json.event.eventId }}",
+        "options": {}
+      },
+      "id": "60dfbd82-8a27-51da-98b1-de736c7415d0",
+      "name": "Drop events already processed",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { eventId, type, loan, recipient } = $input.first().json.event;\nconst dates = loan.startDate === loan.endDate\n  ? loan.startDate\n  : `${loan.startDate} to ${loan.endDate}`;\n\nconst templates = {\n  'request.created': {\n    subject: `New borrow request for your ${loan.toolName}`,\n    text: `Someone asked to borrow your ${loan.toolName} (${dates}). Open LendLoop to approve or decline.`,\n  },\n  'request.approved': {\n    subject: `Your request for the ${loan.toolName} was approved`,\n    text: `Your request to borrow the ${loan.toolName} (${dates}) was approved.`,\n  },\n  'request.declined': {\n    subject: `Your request for the ${loan.toolName} was declined`,\n    text: `Your request to borrow the ${loan.toolName} (${dates}) was declined.`,\n  },\n  'request.cancelled': {\n    subject: `A request for your ${loan.toolName} was cancelled`,\n    text: `The request to borrow your ${loan.toolName} (${dates}) was cancelled by the borrower.`,\n  },\n  'loan.returned': {\n    subject: `Return confirmed: ${loan.toolName}`,\n    text: `The owner confirmed that the ${loan.toolName} is back. Thanks for returning it.`,\n  },\n};\n\nconst template = templates[type];\nif (!template) throw new Error(`Unknown event type: ${type}`);\n\nreturn [{\n  json: {\n    eventId,\n    hasEmail: Boolean(recipient.email),\n    to: recipient.email,\n    subject: template.subject,\n    text: `Hi ${recipient.name},\\n\\n${template.text}\\n\\nLendLoop`,\n  },\n}];\n"
+      },
+      "id": "314f5921-53c9-57b4-ac20-8efe1565a5ae",
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca2b81a2-1a12-5755-b95d-46c5c4fe5b9f",
+              "leftValue": "={{ $json.hasEmail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fed9c52a-8798-598b-a5bb-056d32da04fa",
+      "name": "Has email address?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1540,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "LendLoop <notifications@lendloop.example>",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b3cd75f5-4a9a-5be7-960b-0c1cc4696925",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        -200
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "lendloopSmtp00001",
+          "name": "LendLoop SMTP"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {},
+      "id": "1812a134-7c97-5b09-a3b2-52330f3b5213",
+      "name": "No address, nothing to send",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Compute expected signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute expected signature": {
+      "main": [
+        [
+          {
+            "node": "Verify signature and age",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature and age": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Accept (200)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject (401)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept (200)": {
+      "main": [
+        [
+          {
+            "node": "Drop events already processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drop events already processed": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "node": "Has email address?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has email address?": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No address, nothing to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors0001"
+  },
+  "active": false
+}

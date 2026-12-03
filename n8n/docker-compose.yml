@@ -1,0 +1,42 @@
+# Local automation stack: n8n plus Mailpit, a mail catcher that shows the
+# emails n8n sends at http://localhost:8025 instead of delivering them.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.4.3}
+    container_name: lendloop-n8n
+    restart: unless-stopped
+    ports:
+      # Loopback only: the editor and webhooks are not exposed to the network.
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?run npm run setup:automation, or set it in n8n/.env}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      TZ: ${GENERIC_TIMEZONE:-UTC}
+      # Workflows cannot read process env; secrets are reachable only through credentials.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      # The signature check uses crypto.timingSafeEqual. No other built-in is allowed.
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Execution data contains recipient emails. Keep it for a week, then prune.
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+    extra_hosts:
+      # Lets the container reach a Convex backend running on the host (needed on Linux).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: lendloop-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  n8n_data:

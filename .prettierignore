@@ -1,0 +1,6 @@
+.next
+node_modules
+convex/_generated
+package-lock.json
+n8n/workflows
+src/components/ui
